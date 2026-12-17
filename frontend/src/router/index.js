@@ -10,6 +10,7 @@ const Map = () => import('../views/Map.vue')
 const Admin = () => import('../views/Admin.vue')
 const Login = () => import('../views/Login.vue')
 const Knowledge = () => import('../views/Knowledge.vue')
+const PlatformHistory = () => import('../views/PlatformHistory.vue')
 const ArticleDetail = () => import('../views/ArticleDetail.vue')
 const CategoryArticles = () => import('../views/CategoryArticles.vue')
 const ReportView = () => import('../views/ReportView.vue')
@@ -87,6 +88,12 @@ const routes = [
     name: 'Knowledge',
     component: Knowledge,
     meta: { requiresAuth: true, title: '知识库', permission: 'knowledge' }
+  },
+  {
+    path: '/platform-history',
+    name: 'PlatformHistory',
+    component: PlatformHistory,
+    meta: { requiresAuth: true, title: '平台大事记' }
   },
   {
     path: '/map',

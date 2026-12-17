@@ -3,10 +3,10 @@
 import datetime
 from flask import request, jsonify
 import logging
-from helpers import protected, generate_slug
+from helpers import protected, admin_required, generate_slug
 logger = logging.getLogger(__name__)
 
-def register_cms_routes(app, Session, Category, Article):
+def register_cms_routes(app, Session, Category, Article, PlatformEvent=None, admin_required=admin_required):
     """注册CMS相关路由"""
     
     # ==================== 分类路由 ====================
@@ -487,3 +487,131 @@ def register_cms_routes(app, Session, Category, Article):
             return jsonify({'error': '操作失败，请稍后重试'}), 500
         finally:
             session.close()
+
+    # ==================== 平台大事记 ====================
+    def _event_dict(row):
+        return {
+            'id': row.id,
+            'event_time': row.event_time,
+            'content': row.content,
+            'sort_key': row.sort_key,
+            'visible': bool(row.visible),
+            'created_at': row.created_at.strftime('%Y-%m-%d %H:%M:%S') if row.created_at else None,
+            'updated_at': row.updated_at.strftime('%Y-%m-%d %H:%M:%S') if row.updated_at else None,
+        }
+
+    def _clean_event(data):
+        event_time = (data.get('event_time') or '').strip()
+        content = (data.get('content') or '').strip()
+        if not event_time:
+            return None, '时间不能为空'
+        if not content:
+            return None, '事件内容不能为空'
+        try:
+            sort_key = int(data.get('sort_key') or 0)
+        except (TypeError, ValueError):
+            return None, '排序值必须是数字'
+        if sort_key < 0 or sort_key > 99999999:
+            return None, '排序值范围无效'
+        return {
+            'event_time': event_time[:100],
+            'content': content,
+            'sort_key': sort_key,
+            'visible': 1 if data.get('visible', True) else 0,
+        }, None
+
+    def _event_query(session, include_hidden=False):
+        query = session.query(PlatformEvent)
+        if not include_hidden:
+            query = query.filter(PlatformEvent.visible == 1)
+        keyword = (request.args.get('keyword') or '').strip()
+        year = (request.args.get('year') or '').strip()
+        if keyword:
+            like = f'%{keyword}%'
+            query = query.filter(PlatformEvent.content.like(like) | PlatformEvent.event_time.like(like))
+        if year and year.isdigit():
+            query = query.filter(PlatformEvent.event_time.like(f'{year}%'))
+        return query
+
+    @app.route('/api/platform-events', methods=['GET'])
+    @protected
+    def platform_event_list():
+        if PlatformEvent is None:
+            return jsonify({'error': '功能未配置'}), 503
+        try:
+            with Session() as session:
+                rows = _event_query(session).order_by(PlatformEvent.sort_key.desc(), PlatformEvent.id.desc()).all()
+                return jsonify({'events': [_event_dict(row) for row in rows], 'total': len(rows)})
+        except Exception:
+            logging.exception('Error in platform_event_list')
+            return jsonify({'error': '获取大事记失败'}), 500
+
+    @app.route('/api/admin/platform-events', methods=['GET'])
+    @admin_required
+    def platform_event_admin_list():
+        if PlatformEvent is None:
+            return jsonify({'error': '功能未配置'}), 503
+        try:
+            with Session() as session:
+                rows = _event_query(session, include_hidden=True).order_by(
+                    PlatformEvent.sort_key.desc(), PlatformEvent.id.desc()).all()
+                return jsonify({'events': [_event_dict(row) for row in rows], 'total': len(rows)})
+        except Exception:
+            logging.exception('Error in platform_event_admin_list')
+            return jsonify({'error': '获取大事记失败'}), 500
+
+    @app.route('/api/admin/platform-events', methods=['POST'])
+    @admin_required
+    def platform_event_create():
+        if PlatformEvent is None:
+            return jsonify({'error': '功能未配置'}), 503
+        fields, err = _clean_event(request.get_json(silent=True) or {})
+        if err:
+            return jsonify({'error': err}), 400
+        try:
+            with Session() as session:
+                row = PlatformEvent(**fields, created_by=getattr(request, 'user_id', None))
+                session.add(row)
+                session.commit()
+                return jsonify({'message': '添加成功', 'event': _event_dict(row)}), 201
+        except Exception:
+            logging.exception('Error in platform_event_create')
+            return jsonify({'error': '添加大事记失败'}), 500
+
+    @app.route('/api/admin/platform-events/<int:event_id>', methods=['PUT'])
+    @admin_required
+    def platform_event_update(event_id):
+        if PlatformEvent is None:
+            return jsonify({'error': '功能未配置'}), 503
+        fields, err = _clean_event(request.get_json(silent=True) or {})
+        if err:
+            return jsonify({'error': err}), 400
+        try:
+            with Session() as session:
+                row = session.query(PlatformEvent).filter_by(id=event_id).first()
+                if not row:
+                    return jsonify({'error': '大事记不存在'}), 404
+                for key, value in fields.items():
+                    setattr(row, key, value)
+                session.commit()
+                return jsonify({'message': '更新成功', 'event': _event_dict(row)})
+        except Exception:
+            logging.exception('Error in platform_event_update')
+            return jsonify({'error': '更新大事记失败'}), 500
+
+    @app.route('/api/admin/platform-events/<int:event_id>', methods=['DELETE'])
+    @admin_required
+    def platform_event_delete(event_id):
+        if PlatformEvent is None:
+            return jsonify({'error': '功能未配置'}), 503
+        try:
+            with Session() as session:
+                row = session.query(PlatformEvent).filter_by(id=event_id).first()
+                if not row:
+                    return jsonify({'error': '大事记不存在'}), 404
+                session.delete(row)
+                session.commit()
+                return jsonify({'message': '删除成功'})
+        except Exception:
+            logging.exception('Error in platform_event_delete')
+            return jsonify({'error': '删除大事记失败'}), 500

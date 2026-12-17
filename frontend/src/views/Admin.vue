@@ -57,6 +57,28 @@
       </table>
     </div>
 
+    <!-- 平台大事记管理 -->
+    <div v-else-if="activeTab === 'platform_events'" class="content-card">
+      <div class="card-header">
+        <h2 class="section-title">平台大事记管理</h2>
+        <button class="btn btn-primary" @click="openPlatformEventEditor()"><span>+</span> 添加大事记</button>
+      </div>
+      <div class="platform-event-hint">展示页对所有登录用户开放；新增、编辑、删除仅管理员可操作。时间保留原始写法，排序值只用于时间轴先后。</div>
+      <table class="data-table platform-event-table">
+        <thead><tr><th>时间</th><th>事件内容</th><th>排序</th><th>展示</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="event in platformEvents" :key="event.id">
+            <td class="platform-event-time">{{ event.event_time }}</td>
+            <td class="platform-event-content">{{ event.content }}</td>
+            <td>{{ event.sort_key }}</td>
+            <td><span :class="['role-badge', event.visible ? 'admin' : 'user']">{{ event.visible ? '显示' : '隐藏' }}</span></td>
+            <td><button class="btn-text" @click="openPlatformEventEditor(event)">编辑</button><button class="btn-text danger" @click="deletePlatformEvent(event)">删除</button></td>
+          </tr>
+          <tr v-if="!platformEvents.length"><td colspan="5" class="empty-text">暂无大事记</td></tr>
+        </tbody>
+      </table>
+    </div>
+
     <!-- 文章管理 -->
     <div v-else-if="activeTab === 'articles'" class="content-card">
       <div class="card-header">
@@ -162,6 +184,23 @@
             <polyline points="9 18 15 12 9 6"/>
           </svg>
         </button>
+      </div>
+    </div>
+
+    <!-- 大事记编辑弹窗 -->
+    <div class="modal-overlay" v-if="showPlatformEventEditor" @click.self="closePlatformEventEditor">
+      <div class="modal-content platform-event-editor">
+        <div class="modal-header">
+          <h2>{{ editingPlatformEvent ? '编辑大事记' : '添加大事记' }}</h2>
+          <button class="btn-close" @click="closePlatformEventEditor">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group"><label class="form-label">时间表达 *</label><input v-model="platformEventForm.event_time" class="form-input" placeholder="如：2020年年底、2021年5月14日" /></div>
+          <div class="form-group"><label class="form-label">事件内容 *</label><textarea v-model="platformEventForm.content" class="form-textarea" rows="5" placeholder="请输入事件内容"></textarea></div>
+          <div class="form-group"><label class="form-label">排序值 *</label><input v-model.number="platformEventForm.sort_key" type="number" class="form-input" min="0" max="99999999" placeholder="如：20261111" /><div class="form-hint">通常按 YYYYMMDD 填写；“年底”等不精确时间可手动调整先后。</div></div>
+          <label class="form-label platform-event-visible"><input v-model="platformEventForm.visible" type="checkbox" /> 在展示页显示</label>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" @click="closePlatformEventEditor">取消</button><button class="btn btn-primary" @click="savePlatformEvent" :disabled="platformEventSaving">{{ platformEventSaving ? '保存中...' : '保存' }}</button></div>
       </div>
     </div>
 
@@ -1210,19 +1249,28 @@ import '@wangeditor/editor/dist/css/style.css'
 import KbIcon from '../components/common/KbIcon.vue'
 import { useSystemConfig } from '../composables/useSystemConfig'
 import { MENU_PERMISSION_TREE, ALL_MENU_PERMISSION_KEYS, emptyPermissions } from '../constants/menuPermissions'
+import { FEATURES } from '../constants/features'
 
 const router = useRouter()
 
 const tabs = [
   { key: 'users', label: '用户管理' },
   { key: 'articles', label: '文章管理' },
+  { key: 'platform_events', label: '大事记管理' },
   { key: 'reports', label: '报告模板' },
   { key: 'knowledge', label: '知识库管理' },
   { key: 'business', label: '业务平台' },
   { key: 'system', label: '系统设置' }
-]
+].filter(tab => FEATURES.REPORT_TEMPLATES || tab.key !== 'reports')
 
 const activeTab = ref('users')
+
+// 平台大事记管理
+const platformEvents = ref([])
+const showPlatformEventEditor = ref(false)
+const editingPlatformEvent = ref(null)
+const platformEventSaving = ref(false)
+const platformEventForm = ref({ event_time: '', content: '', sort_key: 0, visible: true })
 
 // 用户管理
 const users = ref([])
@@ -2254,6 +2302,58 @@ watch(activeTab, (tab) => {
   }
 })
 
+// ===== 平台大事记管理 =====
+async function fetchPlatformEvents() {
+  try {
+    const { data } = await axios.get('/api/admin/platform-events')
+    platformEvents.value = data.events || []
+  } catch (error) {
+    console.error('获取大事记失败:', error)
+  }
+}
+
+function openPlatformEventEditor(event = null) {
+  editingPlatformEvent.value = event
+  platformEventForm.value = event
+    ? { event_time: event.event_time, content: event.content, sort_key: event.sort_key, visible: !!event.visible }
+    : { event_time: '', content: '', sort_key: 0, visible: true }
+  showPlatformEventEditor.value = true
+}
+
+function closePlatformEventEditor() {
+  showPlatformEventEditor.value = false
+  editingPlatformEvent.value = null
+}
+
+async function savePlatformEvent() {
+  if (!platformEventForm.value.event_time.trim()) { alert('请填写时间表达'); return }
+  if (!platformEventForm.value.content.trim()) { alert('请填写事件内容'); return }
+  platformEventSaving.value = true
+  try {
+    if (editingPlatformEvent.value) {
+      await axios.put(`/api/admin/platform-events/${editingPlatformEvent.value.id}`, platformEventForm.value)
+    } else {
+      await axios.post('/api/admin/platform-events', platformEventForm.value)
+    }
+    closePlatformEventEditor()
+    await fetchPlatformEvents()
+  } catch (error) {
+    console.error('保存大事记失败:', error)
+  } finally {
+    platformEventSaving.value = false
+  }
+}
+
+async function deletePlatformEvent(event) {
+  if (!confirm(`确定删除「${event.event_time} ${event.content}」？`)) return
+  try {
+    await axios.delete(`/api/admin/platform-events/${event.id}`)
+    await fetchPlatformEvents()
+  } catch (error) {
+    console.error('删除大事记失败:', error)
+  }
+}
+
 // ===== 文章管理方法 =====
 async function fetchCategories() {
   try {
@@ -2608,10 +2708,12 @@ onMounted(() => {
 
 // 切换到知识库管理tab时自动加载列表
 watch(activeTab, (newTab) => {
-  if (newTab === 'knowledge') {
+  if (newTab === 'platform_events') {
+    fetchPlatformEvents()
+  } else if (newTab === 'knowledge') {
     loadKbOverview()
     loadKbDocs()
-  } else if (newTab === 'reports') {
+  } else if (newTab === 'reports' && FEATURES.REPORT_TEMPLATES) {
     loadReportTemplates()
   }
 })
@@ -4633,4 +4735,17 @@ watch(articlesCurrentPage, fetchArticles)
   padding: var(--space-6);
   color: var(--text-secondary);
 }
+
+.platform-event-hint {
+  margin: -8px 0 16px;
+  padding: 10px 12px;
+  color: var(--text-secondary);
+  background: var(--fill-light);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.platform-event-table .platform-event-time { width: 130px; white-space: nowrap; color: var(--text-secondary); }
+.platform-event-table .platform-event-content { max-width: 650px; line-height: 1.7; }
+.platform-event-editor { max-width: 620px; }
+.platform-event-visible { display: flex; align-items: center; gap: 8px; }
 </style>

@@ -505,6 +505,18 @@ try:
         created_at = Column(DateTime(timezone=True), server_default=func.now())
         updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
+    class PlatformEvent(Base):
+        """平台大事记：保留原始时间表达，sort_key 仅用于时间轴排序。"""
+        __tablename__ = 'platform_events'
+        id = Column(Integer, primary_key=True, autoincrement=True)
+        event_time = Column(String(100), nullable=False, comment='原始时间表达，如2020年底')
+        content = Column(Text, nullable=False, comment='事件内容')
+        sort_key = Column(Integer, nullable=False, default=0, comment='排序键 YYYYMMDD')
+        visible = Column(Integer, nullable=False, default=1, comment='是否展示：1是0否')
+        created_by = Column(Integer, comment='创建人ID')
+        created_at = Column(DateTime(timezone=True), server_default=func.now())
+        updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
     class DutySchedule(Base):
         """值班表 - 按(日期,班次)结构化存储，班次名自由扩展；
         is_holiday/note 为节假日排班预留（详见 duty_routes.py 模块注释）"""
@@ -690,7 +702,8 @@ try:
 
 
     # 注册CMS路由
-    register_cms_routes(app=app, Session=Session, Category=Category, Article=Article)
+    register_cms_routes(app=app, Session=Session, Category=Category, Article=Article,
+                        PlatformEvent=PlatformEvent, admin_required=admin_required)
     logger.info("CMS路由注册成功")
 
 

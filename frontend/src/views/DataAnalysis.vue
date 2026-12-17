@@ -44,7 +44,7 @@
         </div>
       </div>
 
-      <div class="sidebar-section">
+      <div v-if="FEATURES.REPORT_TEMPLATES" class="sidebar-section">
         <h3 class="section-title">报告模板</h3>
         <div v-if="templatesLoading" class="loading-hint">加载中...</div>
         <div v-else-if="reportTemplates.length === 0" class="empty-hint">暂无模板</div>
@@ -73,7 +73,7 @@
           <div class="welcome-icon"><KbIcon name="bar-chart" :size="30" /></div>
           <h2>案件数据分析助手</h2>
           <p>上传Excel数据后，在下方输入分析需求，AI将为你生成分析结果</p>
-          <p class="welcome-hint">也可在左侧"报告模板"中选择预设模板一键生成报告</p>
+          <p v-if="FEATURES.REPORT_TEMPLATES" class="welcome-hint">也可在左侧"报告模板"中选择预设模板一键生成报告</p>
           <div class="welcome-examples">
             <span>试试问：</span>
             <button @click="sendQuery('各片区案件数量统计')">各片区案件数量统计</button>
@@ -142,6 +142,7 @@ import axios from 'axios'
 import { useThemeStore } from '../stores/theme'
 import { chartTemplates, COLORS, fmtNum, getOrInitChart, disposeEcharts, setChartTheme } from '../composables/useEcharts'
 import { formatBatch, getTableColumns, isNumeric, formatCellValue, renderMarkdown } from '../utils/analysisFormat'
+import { FEATURES } from '../constants/features'
 import KbIcon from '../components/common/KbIcon.vue'
 
 const API_BASE = '/api/analysis'
@@ -417,7 +418,7 @@ async function executeAndExport(tpl) {
 onMounted(() => {
   setChartTheme(themeStore.theme)
   loadMonths()
-  loadTemplates()
+  if (FEATURES.REPORT_TEMPLATES) loadTemplates()
 })
 
 // 主题切换时，重新渲染所有已展示的图表，使其配色跟随浅色/深色模式

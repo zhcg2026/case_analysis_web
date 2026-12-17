@@ -107,6 +107,7 @@ const icons = {
   assessment: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>`,
   cyw: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/><circle cx="12" cy="10" r="2.5"/></svg>`,
   inspection: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 2h3v16H5V5h3l1-2z"/><path d="M9.5 12.5l2 2 3.5-4"/><path d="M8 21h8"/></svg>`
+  ,history: `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/><path d="M3 12a9 9 0 0 1 3-6.7"/></svg>`
 }
 
 const iconByKey = {
@@ -121,7 +122,8 @@ const iconByKey = {
   duty: icons.dutyRecord,
   cyw: icons.cyw,
   inspection: icons.inspection,
-  business: icons.business
+  business: icons.business,
+  history: icons.history
 }
 
 const navItems = computed(() => {
@@ -155,6 +157,7 @@ const navItems = computed(() => {
   }
 
   if (userStore.isAdmin) {
+    items.push({ path: '/platform-history', title: '平台大事记', icon: icons.history })
     items.push({ path: '/admin', title: '系统管理', icon: icons.admin, requiresAdmin: true })
   }
   return items
