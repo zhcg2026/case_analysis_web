@@ -127,7 +127,7 @@ ax.legend(loc='upper left', fontsize=9, frameon=False)
 ax2.legend(loc='upper right', fontsize=9, frameon=False)
 save(fig, 'fig2_pareto.png')
 
-# ---------- 3 8月每日案件量走势 ----------
+# ---------- 3 当月每日案件量走势 ----------
 fig, ax = fresh_axes(9, 4.2, 'image3.png')
 dd = T['daily']; xs = [r[0][5:] for r in dd]; ys = [r[1] for r in dd]
 ax.plot(range(len(xs)), ys, color=BLUE, lw=2.2, marker='o', ms=4.5, zorder=3)
@@ -144,7 +144,7 @@ for lab, val, col, mark in [(a[0][5:], a[1], (RED if a[2] == '系统故障' else
 ax.set_ylim(0, 820); ax.set_xticks(range(len(xs)))
 ax.set_xticklabels(xs, rotation=45, ha='right', fontsize=8.5)
 Y = 8 if S["xiaolei"] else None
-style(ax, '图3  8月每日案件量走势', '全月无明显持续升降趋势', '', '案件数（件）')
+style(ax, f"图3  {CFG.get('month_short', '')}每日案件量走势", '全月无明显持续升降趋势', '', '案件数（件）')
 save(fig, 'fig3_daily.png')
 
 # ---------- 4 上报时段分布 ----------

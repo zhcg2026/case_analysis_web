@@ -84,11 +84,19 @@ def pct(a, b):
 
 
 # ============ 0 数据底盘与考核口径 ============
-dead_aug = ((df['处置截止时间'] >= M0) & (df['处置截止时间'] < M1)).sum()
+dead_in_mask = (df['处置截止时间'] >= M0) & (df['处置截止时间'] < M1)
+dead_in_n = int(dead_in_mask.sum())
+dead_out = df.loc[~dead_in_mask, '处置截止时间']
 D['basis'] = {
     'total': TOTAL, 'closed': CLOSED, 'unclosed': UNCLOSED, 'close_rate': pct(CLOSED, TOTAL),
     'dur_n': len(DUR), 'aug_n': len(AUG), 'prev_n': len(PREV),
-    'deadline_aug': int(dead_aug), 'deadline_aug_rate': pct(int(dead_aug), TOTAL),
+    # 旧字段名保留，兼容已有 analysis.json 和下游脚本；值按 config.month 动态计算。
+    'deadline_aug': dead_in_n, 'deadline_aug_rate': pct(dead_in_n, TOTAL),
+    'deadline_in_month': dead_in_n, 'deadline_in_month_rate': pct(dead_in_n, TOTAL),
+    'deadline_out_n': int(len(dead_out)),
+    'deadline_out_before_n': int((dead_out < M0).sum()),
+    'deadline_out_after_n': int((dead_out >= M1).sum()),
+    'deadline_out_range': [str(dead_out.min()), str(dead_out.max())] if len(dead_out) else [],
     'deadline_range': [str(df['处置截止时间'].min()), str(df['处置截止时间'].max())],
     'report_range': [str(df['上报时间'].min()), str(df['上报时间'].max())],
     'dur_max': round(float(DUR['时长h'].max()), 1),
@@ -188,7 +196,7 @@ for _a in CFG.get('anomalies', []):
 daily = daily.reindex(
     [ts.date() for ts in pd.date_range(pd.Timestamp(M0), pd.Timestamp(_last), freq='D')],
     fill_value=0)
-AH = AUG['上报时间'].dt.hour                 # 时段分析仅用 8 月上报案件
+AH = AUG['上报时间'].dt.hour                 # 时段分析仅用当月上报案件
 D['time'] = {
     'daily': [[str(i), int(v)] for i, v in daily.items()],
     'hourly': [int(AH.value_counts().get(h, 0)) for h in range(24)],
@@ -540,10 +548,10 @@ with open(OUT, 'w', encoding='utf-8') as f:
 
 # ============ 摘要 ============
 print('== 考核口径 ==')
-print('总量 %d | 处置截止在8月 %d (%.2f%%) | 截止区间 %s ~ %s' % (
-    TOTAL, D['basis']['deadline_aug'], D['basis']['deadline_aug_rate'], *D['basis']['deadline_range']))
-print('上报于8月 %d | 上报于往月(挂账) %d | 未办结 %d | 办结率 %.2f%%' % (
-    len(AUG), len(PREV), UNCLOSED, D['basis']['close_rate']))
+print('总量 %d | 处置截止在%s %d (%.2f%%) | 截止区间 %s ~ %s' % (
+    TOTAL, MONTH, D['basis']['deadline_aug'], D['basis']['deadline_aug_rate'], *D['basis']['deadline_range']))
+print('上报于%s %d | 上报于往月(挂账) %d | 未办结 %d | 办结率 %.2f%%' % (
+    MONTH, len(AUG), len(PREV), UNCLOSED, D['basis']['close_rate']))
 print('往月挂账：中位时长 %.1fh，延期 %d 件，超时 %d 件' % (
     D['basis']['prev_profile']['dur_med'], D['basis']['prev_profile']['delay_n'],
     D['basis']['prev_profile']['overtime_n']))

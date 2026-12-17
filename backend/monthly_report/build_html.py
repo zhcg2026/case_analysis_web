@@ -2,6 +2,7 @@
 """把 analysis.json 注入模板，生成最终交互式 HTML 报告
 用法：python build_html.py <config.json>
 """
+import datetime
 import json, io, os, sys
 
 CFG = json.load(open(sys.argv[1], encoding='utf-8')) if len(sys.argv) > 1 else {}
@@ -21,6 +22,9 @@ MAP = {
     '__ORG__': ORG,
     '__ORG_DOT__': CFG.get('org_dot', ORG),
     '__MONTH_CN__': MC,
+    '__MONTH_CN_TEXT__': CFG.get('month_cn_text', MC),
+    '__MONTH_SHORT__': CFG.get('month_short', MC.split('年')[-1]),
+    '__GENERATED_DATE__': datetime.datetime.now().strftime('%Y-%m-%d'),
     '__SRC_FILE__': os.path.basename(CFG.get('src', '案件数据.xlsx')),
 }
 

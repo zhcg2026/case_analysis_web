@@ -45,7 +45,7 @@ ML = CFG.get('month_label', '1月份')         # 表题/图注用，如 8月份
 MS = CFG.get('month_short', ML[:2])          # 图注用，如 8月
 ORG = CFG.get('org', '')
 MINSUP = CFG.get('min_cases_supervisor', 100)
-MT = CFG.get('month_cn_text', MC)      # 正文用月份写法，如 2026 年 8 月
+MT = CFG.get('month_cn_text', MC)      # 正文用月份写法，如 2026 年 11 月
 BRIEF = CFG.get('brief', True)          # 精简版（定稿形态）/ 完整版（含方法说明与全部建议）
 UNIT_DESC = CFG.get('unit_addr_desc', '金城大厦（铺安街 989 号）')
 

@@ -279,9 +279,21 @@ def run_pipeline(batch, engine, anomalies=None, overrides=None):
     }
 
 
+def _report_is_fresh(batch):
+    """HTML/DOCX 均存在且不旧于模板和流水线脚本时才允许命中缓存。"""
+    outputs = [os.path.join(REPORTS_DIR, f'{batch}.html'),
+               os.path.join(REPORTS_DIR, f'{batch}.docx')]
+    if not all(os.path.exists(p) for p in outputs):
+        return False
+    sources = [os.path.join(MR_DIR, name) for name in PIPELINE_STEPS]
+    sources.append(os.path.join(MR_DIR, 'template.html'))
+    latest_source = max(os.path.getmtime(p) for p in sources if os.path.exists(p))
+    return all(os.path.getmtime(p) >= latest_source for p in outputs)
+
+
 def ensure_report(batch, engine, anomalies=None, overrides=None):
-    """报告文件已存在则跳过生成，否则执行流水线（供 export 自动触发）"""
-    if os.path.exists(os.path.join(REPORTS_DIR, f'{batch}.docx')):
+    """报告文件已存在且模板/脚本未更新时跳过生成，否则执行流水线。"""
+    if _report_is_fresh(batch):
         return {'batch': batch, 'html_url': f'/reports/{batch}.html',
                 'docx_url': f'/api/monthly-report/{batch}/export', 'cached': True}
     return run_pipeline(batch, engine, anomalies, overrides)

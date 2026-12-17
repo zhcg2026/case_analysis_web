@@ -84,7 +84,7 @@ footer{text-align:center;color:#8a94a6;font-size:12.5px;padding:34px 20px 10px}
     <span>案件总量：<b id="m-total"></b></span>
     <span>办结：<b id="m-closed"></b></span>
     <span>数据来源：<b>智慧城管平台案件数据（已清洗）</b></span>
-    <span>生成日期：<b>2026-09-04</b></span>
+    <span>生成日期：<b>__GENERATED_DATE__</b></span>
   </div>
 </header>
 
@@ -105,7 +105,7 @@ footer{text-align:center;color:#8a94a6;font-size:12.5px;padding:34px 20px 10px}
   <p class="lead">先说清楚这份表是怎么来的、每个指标怎么算，后面的数据才好读懂。</p>
   <div class="cards" id="c-meta"></div>
 
-  <h3>1.1 本表口径：处置截止时间在 8 月的案件</h3>
+  <h3>1.1 本表口径：处置截止时间在__MONTH_SHORT__的案件</h3>
   <div class="note" id="n-basis"></div>
   <table>
     <thead><tr><th style="width:150px">项目</th><th style="width:200px">数值</th><th>说明</th></tr></thead>
@@ -113,7 +113,7 @@ footer{text-align:center;color:#8a94a6;font-size:12.5px;padding:34px 20px 10px}
       <tr><td><b>案件总量</b></td><td id="k-total"></td><td>任务号无重复</td></tr>
       <tr><td><b>处置截止在本月</b></td><td id="k-dead"></td><td>截止区间 <span id="k-deadrange"></span></td></tr>
       <tr><td><b>上报于本月</b></td><td id="k-aug"></td><td>本月新上报案件</td></tr>
-      <tr><td><b>上报于往月</b></td><td id="k-prev"></td><td>往月上报、经延期后处置截止时间落在 8 月，按考核口径一并纳入</td></tr>
+      <tr><td><b>上报于往月</b></td><td id="k-prev"></td><td>往月上报、经延期后处置截止时间落在__MONTH_SHORT__，按考核口径一并纳入</td></tr>
       <tr><td><b>办结</b></td><td id="k-closed"></td><td>当前阶段名称 =「[办结]」</td></tr>
       <tr><td><b>未办结</b></td><td id="k-un"></td><td>滞留在二级专业部门、问题流向等环节</td></tr>
     </tbody>
@@ -368,8 +368,14 @@ document.getElementById('c-meta').innerHTML=[
  ['法定时限小类',F(D.std.n_xl),'类','覆盖 '+D.std.cover_rate+'% 案件','']
 ].map(c=>'<div class="card '+(c[4]||'')+'"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+'<small> '+c[2]+'</small></div><div class="d">'+c[3]+'</div></div>').join('');
 
-document.getElementById('n-basis').innerHTML='本表为平台按<b>考核口径</b>导出：凡<b>处置截止时间落在 2026 年 8 月</b>的案件均纳入本月考核，全表 '+F(D.basis.deadline_aug)+' 条（'+D.basis.deadline_aug_rate+'%）的处置截止时间在 8 月内，另有 10 条因跨月顺延至 9 月 2 日前。<b>因此本表既包含本月新上报的案件，也包含往月上报、经延期后处置截止时间落在本月的挂账案件</b>（'+F(D.basis.prev_n)+' 条）。这也是表内存在上报于 2025 年案件的原因，属口径使然，不是数据错误。';
-document.getElementById('n-prev').innerHTML='往月上报案件共 <b>'+F(D.basis.prev_n)+' 条</b>，占全表 '+(D.basis.prev_n/TOT*100).toFixed(1)+'%，其中 <b>'+D.basis.prev_profile.delay_n+' 条办过延期、'+D.basis.prev_profile.overtime_n+' 条被标记超时</b>，中位处置时长 '+D.basis.prev_profile.dur_med+' 小时，高于 8 月新上报案件。从部门看主要集中在 '+D.basis.prev_profile.top_dept.slice(0,3).map(r=>r[0]+'（'+r[1]+'件）').join('、')+'；从大类看主要是 '+D.basis.prev_profile.top_dalei.slice(0,3).map(r=>r[0]+'（'+r[1]+'件）').join('、')+'。<b>做同比或趋势分析时，建议把这部分单列，避免与本月新发案件混算。</b>';
+const deadInN = D.basis.deadline_in_month ?? D.basis.deadline_aug;
+const deadInRate = D.basis.deadline_in_month_rate ?? D.basis.deadline_aug_rate;
+const deadOutN = D.basis.deadline_out_n ?? (TOT - deadInN);
+const deadOutRange = deadOutN > 0
+  ? '（处置截止时间 ' + ((D.basis.deadline_out_range && D.basis.deadline_out_range[0]) || D.basis.deadline_range[0]).slice(0,10) + ' 至 ' + ((D.basis.deadline_out_range && D.basis.deadline_out_range[1]) || D.basis.deadline_range[1]).slice(0,10) + '）'
+  : '';
+document.getElementById('n-basis').innerHTML='本表为平台按<b>考核批次</b>导出：全表 '+F(TOT)+' 条，其中 <b>'+F(deadInN)+' 条（'+deadInRate+'%）</b>的处置截止时间在 <b>__MONTH_CN_TEXT__</b>内，另有 '+F(deadOutN)+' 条不在本月'+deadOutRange+'。<b>本表既包含本月新上报的案件，也包含往月上报、经延期后处置截止时间落在本月的挂账案件</b>（'+F(D.basis.prev_n)+' 条）。这也是表内存在上报于 2025 年案件的原因，属口径使然，不是数据错误。';
+document.getElementById('n-prev').innerHTML='往月上报案件共 <b>'+F(D.basis.prev_n)+' 条</b>，占全表 '+(D.basis.prev_n/TOT*100).toFixed(1)+'%，其中 <b>'+D.basis.prev_profile.delay_n+' 条办过延期、'+D.basis.prev_profile.overtime_n+' 条被标记超时</b>，中位处置时长 '+D.basis.prev_profile.dur_med+' 小时，高于 __MONTH_SHORT__ 新上报案件。从部门看主要集中在 '+D.basis.prev_profile.top_dept.slice(0,3).map(r=>r[0]+'（'+r[1]+'件）').join('、')+'；从大类看主要是 '+D.basis.prev_profile.top_dalei.slice(0,3).map(r=>r[0]+'（'+r[1]+'件）').join('、')+'。<b>做同比或趋势分析时，建议把这部分单列，避免与本月新发案件混算。</b>';
 
 document.getElementById('t-anom').innerHTML=D.basis.anomaly.map(r=>{
  const cls=r[2]==='系统故障'?'t-bad':(r[2]==='降雨'?'t-info':'t-gray');
