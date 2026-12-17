@@ -176,6 +176,18 @@ D['structure']['src_matrix'] = {'srcs': srcs, 'dalei': dls,
 # ============ 3 时空分布 ============
 daily = df.groupby(df['上报时间'].dt.date).size()
 daily = daily[daily.index >= pd.Timestamp(M0).date()]
+# 补全日期轴：零案件日（如系统故障日）补 0，折线不跳日、异常日标注可定位
+_last = daily.index.max() if len(daily) else pd.Timestamp(M0).date()
+for _a in CFG.get('anomalies', []):
+    try:
+        _ad = pd.Timestamp(str(_a['date'])).date()
+    except Exception:
+        continue
+    if _ad > _last:
+        _last = _ad
+daily = daily.reindex(
+    [ts.date() for ts in pd.date_range(pd.Timestamp(M0), pd.Timestamp(_last), freq='D')],
+    fill_value=0)
 AH = AUG['上报时间'].dt.hour                 # 时段分析仅用 8 月上报案件
 D['time'] = {
     'daily': [[str(i), int(v)] for i, v in daily.items()],

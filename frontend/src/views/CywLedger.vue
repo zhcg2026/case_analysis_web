@@ -7,6 +7,7 @@
       </div>
       <div>
         <el-button type="primary" @click="importVisible = true">Excel 一键导入</el-button>
+        <el-button :loading="exporting" @click="exportExcel">导出台账</el-button>
         <el-button @click="load">刷新</el-button>
       </div>
     </div>
@@ -132,7 +133,7 @@
             </el-tag>
             <el-tag v-else type="info" size="small">待反馈</el-tag>
           </div>
-          <template v-if="fbDialog.issue.is_fed">
+          <template v-if="fbDialog.issue.is_fed && !fbDialog.editing">
             <div class="fb-done-note">{{ fbDialog.issue.feedback_note || '（未填写说明）' }}</div>
             <div v-if="fbDialog.issue.feedback_photos?.length" class="fb-photos">
               <el-image
@@ -144,9 +145,12 @@
                 fit="cover"
               />
             </div>
-            <p class="fb-tip">已反馈内容留档展示；重新保存只更新反馈内容，首次办结时间不变</p>
+            <div class="fb-actions fb-correct-actions">
+              <el-button size="small" type="primary" plain @click="beginFeedbackEdit">更正反馈</el-button>
+              <span class="fb-tip">更正只更新反馈内容，首次办结时间不变</span>
+            </div>
           </template>
-          <template v-else>
+          <template v-if="!fbDialog.issue.is_fed || fbDialog.editing">
             <el-input
               v-model="fbDialog.draft.note"
               type="textarea"
@@ -168,12 +172,19 @@
                 已选 {{ fbDialog.draft.photos.length }} 张
               </span>
               <el-button size="small" type="primary" :loading="fbDialog.saving" @click="saveFeedback">
-                保存反馈
+                {{ fbDialog.editing ? '保存更正' : '保存反馈' }}
               </el-button>
+              <el-button v-if="fbDialog.editing" size="small" @click="cancelFeedbackEdit">取消</el-button>
+            </div>
+            <div v-if="fbDialog.draft.photos.length" class="fb-draft-photos">
+              <div v-for="(p, i) in fbDialog.draft.photos" :key="`${p.url}-${i}`" class="fb-draft-photo">
+                <el-image :src="p.url" fit="cover" />
+                <el-button link type="danger" size="small" @click="removeDraftPhoto(i)">移除</el-button>
+              </div>
             </div>
           </template>
         </div>
-        <p class="fb-tip">保存反馈即视为该问题已办结；已办结的案件仍可再反馈一次作为更正通道。</p>
+        <p v-if="!fbDialog.issue.is_fed" class="fb-tip">保存反馈即视为该问题已办结。</p>
       </div>
     </el-dialog>
 
@@ -311,6 +322,7 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const loading = ref(false)
+const exporting = ref(false)
 const types = ref([])
 const depts = ref([])
 const uploadHeaders = computed(() => ({ Authorization: `Bearer ${localStorage.getItem('token')}` }))
@@ -353,6 +365,36 @@ function resetFilters() {
   load()
 }
 
+async function exportExcel() {
+  exporting.value = true
+  try {
+    const params = {}
+    if (filters.status) params.status = filters.status
+    if (filters.type_id) params.type_id = filters.type_id
+    if (filters.dept_id) params.dept_id = filters.dept_id
+    if (filters.keyword.trim()) params.keyword = filters.keyword.trim()
+    if (filters.dateRange?.length === 2) {
+      params.date_from = filters.dateRange[0]
+      params.date_to = filters.dateRange[1]
+    }
+    const { data, headers } = await axios.get('/api/cyw/issues/export', {
+      params,
+      responseType: 'blob'
+    })
+    const disposition = headers['content-disposition'] || ''
+    const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+    const fname = utf8 ? decodeURIComponent(utf8[1]) : '创文问题台账.xlsx'
+    const url = URL.createObjectURL(data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fname
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('导出成功')
+  } catch { /* 拦截器已提示 */ }
+  finally { exporting.value = false }
+}
+
 // 数据分析页跳转带过来的过滤条件：keyword 直接模糊匹配，type_name/dept_name 回查成 id，
 // date/date_from+date_to 还原统计区间。应用后清掉 query，避免刷新时条件重复叠加
 function applyQueryFilters() {
@@ -393,15 +435,45 @@ async function remove(row) {
 }
 
 // ---- 反馈 ----
-const fbDialog = reactive({ visible: false, issue: null, draft: { note: '', photos: [] }, saving: false })
+const fbDialog = reactive({
+  visible: false,
+  issue: null,
+  editing: false,
+  draft: { note: '', photos: [] },
+  saving: false
+})
+
+function normalizeFeedbackPhotos(photos) {
+  return (photos || [])
+    .map((p) => ({ ...p, url: p.url || p.path || '' }))
+    .filter((p) => p.url)
+}
 
 async function openFeedback(row) {
   try {
     const { data } = await axios.get(`/api/cyw/issues/${row.id}`)
     fbDialog.issue = data.issue
+    fbDialog.editing = false
     fbDialog.draft = { note: '', photos: [] }
     fbDialog.visible = true
   } catch { /* error toast via interceptor */ }
+}
+
+function beginFeedbackEdit() {
+  fbDialog.draft = {
+    note: fbDialog.issue?.feedback_note || '',
+    photos: normalizeFeedbackPhotos(fbDialog.issue?.feedback_photos).map((p) => ({ ...p }))
+  }
+  fbDialog.editing = true
+}
+
+function cancelFeedbackEdit() {
+  fbDialog.editing = false
+  fbDialog.draft = { note: '', photos: [] }
+}
+
+function removeDraftPhoto(index) {
+  fbDialog.draft.photos.splice(index, 1)
 }
 
 function onFbUploadSuccess(res) {
@@ -416,11 +488,12 @@ async function saveFeedback() {
   }
   fbDialog.saving = true
   try {
+    const correcting = fbDialog.editing
     await axios.post(`/api/cyw/issues/${fbDialog.issue.id}/feedback`, {
       feedback_note: fbDialog.draft.note.trim(),
       feedback_photos: fbDialog.draft.photos
     })
-    ElMessage.success(`${fbDialog.issue.dept_name} 反馈已回填，问题已办结`)
+    ElMessage.success(correcting ? '反馈已更正' : `${fbDialog.issue.dept_name} 反馈已回填，问题已办结`)
     await openFeedback({ id: fbDialog.issue.id })
     load()
   } catch { /* error toast via interceptor */ }
@@ -548,6 +621,10 @@ onMounted(async () => {
 .fb-photos { display: flex; gap: 8px; flex-wrap: wrap; }
 .fb-photos .el-image { width: 90px; height: 70px; border-radius: 4px; border: 1px solid #ebeef5; }
 .fb-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.fb-correct-actions { justify-content: flex-start; }
+.fb-draft-photos { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.fb-draft-photo { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.fb-draft-photo .el-image { width: 90px; height: 70px; border-radius: 4px; border: 1px solid #ebeef5; }
 .fb-photo-count { color: #909399; font-size: 12px; }
 .fb-tip { color: #909399; font-size: 12px; margin: 4px 0 0; }
 .dept-dot {

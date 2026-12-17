@@ -1882,18 +1882,17 @@ def register_cyw_routes(app, Session=None, engine=None, protected=None, admin_re
 
     # ---------------------------------------------------------------- 案件：登记/查询/编辑
 
-    @app.route('/api/cyw/issues', methods=['GET'])
-    @protected
-    def cyw_issue_list():
-        status = (request.args.get('status') or '').strip()
-        spot_id = request.args.get('spot_id')
-        type_id = request.args.get('type_id')
-        dept_id = request.args.get('dept_id')
-        date_from = (request.args.get('date_from') or '').strip()
-        date_to = (request.args.get('date_to') or '').strip()
-        keyword = (request.args.get('keyword') or '').strip()
-        page = max(int(request.args.get('page') or 1), 1)
-        page_size = min(max(int(request.args.get('page_size') or 20), 1), 100)
+    CYW_EXPORT_MAX_ROWS = 20000
+
+    def _issue_filter_sql(args):
+        """问题台账列表与导出共用筛选条件，避免两处口径漂移。"""
+        status = (args.get('status') or '').strip()
+        spot_id = args.get('spot_id')
+        type_id = args.get('type_id')
+        dept_id = args.get('dept_id')
+        date_from = (args.get('date_from') or '').strip()
+        date_to = (args.get('date_to') or '').strip()
+        keyword = (args.get('keyword') or '').strip()
 
         where, params = [], {}
         if status:
@@ -1917,7 +1916,14 @@ def register_cyw_routes(app, Session=None, engine=None, protected=None, admin_re
         if keyword:
             where.append("(i.case_no LIKE :k OR i.description LIKE :k OR s.name LIKE :k OR s.monitor_no LIKE :k)")
             params['k'] = f'%{keyword}%'
-        where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
+        return (('WHERE ' + ' AND '.join(where)) if where else ''), params
+
+    @app.route('/api/cyw/issues', methods=['GET'])
+    @protected
+    def cyw_issue_list():
+        page = max(int(request.args.get('page') or 1), 1)
+        page_size = min(max(int(request.args.get('page_size') or 20), 1), 100)
+        where_sql, params = _issue_filter_sql(request.args)
 
         base_from = ("FROM cyw_issue i JOIN cyw_spot s ON s.id = i.spot_id "
                      "JOIN cyw_type t ON t.id = i.type_id "
@@ -1933,6 +1939,103 @@ def register_cyw_routes(app, Session=None, engine=None, protected=None, admin_re
             items = [_serialize_issue(r) for r in rows]
         return jsonify({'success': True, 'total': total, 'page': page,
                         'page_size': page_size, 'issues': items})
+
+    @app.route('/api/cyw/issues/export', methods=['GET'])
+    @cyw_ledger_access
+    def cyw_issue_export():
+        """导出当前筛选条件下的完整问题台账（只读，不导出二进制照片）。"""
+        import openpyxl
+        from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+        from openpyxl.utils import get_column_letter
+
+        where_sql, params = _issue_filter_sql(request.args)
+        base_from = ("FROM cyw_issue i JOIN cyw_spot s ON s.id = i.spot_id "
+                     "JOIN cyw_type t ON t.id = i.type_id "
+                     "JOIN cyw_dept d ON d.id = i.dept_id")
+        with engine.connect() as conn:
+            total = conn.execute(text(f"SELECT COUNT(*) {base_from} {where_sql}"), params).scalar() or 0
+            if total > CYW_EXPORT_MAX_ROWS:
+                return jsonify({'error': f'筛选结果超过 {CYW_EXPORT_MAX_ROWS} 条，请缩小日期或筛选范围后再导出'}), 400
+            rows = conn.execute(text(
+                f"SELECT i.case_no, i.found_at, s.monitor_no, s.name AS spot_name, s.road, s.is_key, "
+                f"t.name AS type_name, i.description, d.name AS dept_name, i.status, i.fed_at, "
+                f"i.feedback_note, i.closed_at, i.created_by, i.created_at, i.photos, i.feedback_photos "
+                f"{base_from} {where_sql} ORDER BY i.found_at DESC, i.id DESC"
+            ), params).mappings().fetchall()
+
+        def cell_text(value):
+            """防止用户输入以 Excel 公式前缀开头时被执行。"""
+            if value is None:
+                return ''
+            value = str(value)
+            return "'" + value if value[:1] in ('=', '+', '-', '@') else value
+
+        headers = ['序号', '案件编号', '发现时间', '监控序号', '点位', '道路', '重点点位',
+                   '问题类型', '问题描述', '派发部门', '状态', '反馈时间', '反馈说明',
+                   '办结时间', '登记人', '登记时间', '现场照片数', '反馈照片数']
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = '问题台账'
+
+        title_font = Font(name='宋体', size=16, bold=True)
+        head_font = Font(name='宋体', size=10, bold=True, color='FFFFFF')
+        body_font = Font(name='宋体', size=10)
+        head_fill = PatternFill('solid', fgColor='4472C4')
+        thin = Side(style='thin', color='999999')
+        border = Border(left=thin, right=thin, top=thin, bottom=thin)
+        center = Alignment(horizontal='center', vertical='center', wrap_text=True)
+        left_wrap = Alignment(horizontal='left', vertical='center', wrap_text=True)
+
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+        title = ws.cell(row=1, column=1, value='城市文明建设问题台账')
+        title.font = title_font
+        title.alignment = center
+        ws.row_dimensions[1].height = 32
+        for index, header in enumerate(headers, start=1):
+            c = ws.cell(row=2, column=index, value=header)
+            c.font = head_font
+            c.fill = head_fill
+            c.alignment = center
+            c.border = border
+        ws.row_dimensions[2].height = 24
+
+        widths = [6, 18, 18, 12, 24, 18, 10, 16, 38, 16, 10, 18, 38, 18, 14, 18, 12, 12]
+        for index, width in enumerate(widths, start=1):
+            ws.column_dimensions[get_column_letter(index)].width = width
+
+        for row_index, row in enumerate(rows, start=3):
+            found_at = row['found_at'].strftime('%Y-%m-%d %H:%M:%S') if row['found_at'] else ''
+            fed_at = row['fed_at'].strftime('%Y-%m-%d %H:%M:%S') if row['fed_at'] else ''
+            closed_at = row['closed_at'].strftime('%Y-%m-%d %H:%M:%S') if row['closed_at'] else ''
+            created_at = row['created_at'].strftime('%Y-%m-%d %H:%M:%S') if row['created_at'] else ''
+            values = [row_index - 2, row['case_no'], found_at, row['monitor_no'], row['spot_name'],
+                      row['road'], '是' if row['is_key'] else '否', row['type_name'], row['description'],
+                      row['dept_name'], row['status'], fed_at, row['feedback_note'], closed_at,
+                      row['created_by'], created_at, len(_parse_json_list(row['photos'])),
+                      len(_parse_json_list(row['feedback_photos']))]
+            for column, value in enumerate(values, start=1):
+                if column in (1, 17, 18):
+                    output = value
+                else:
+                    output = cell_text(value)
+                c = ws.cell(row=row_index, column=column, value=output)
+                c.font = body_font
+                c.border = border
+                c.alignment = left_wrap if column in (5, 6, 8, 9, 10, 13) else center
+            ws.row_dimensions[row_index].height = 32
+        ws.freeze_panes = 'A3'
+        ws.auto_filter.ref = f'A2:{get_column_letter(len(headers))}{max(2, len(rows) + 2)}'
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        fname = f'创文问题台账_{datetime.now().strftime("%Y%m%d_%H%M")}.xlsx'
+        return Response(
+            buf.getvalue(),
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            headers={'Content-Disposition':
+                     "attachment; filename*=UTF-8''" + quote(fname)},
+        )
 
     @app.route('/api/cyw/issues', methods=['POST'])
     @cyw_input_access
@@ -2182,7 +2285,7 @@ def register_cyw_routes(app, Session=None, engine=None, protected=None, admin_re
         draw = ImageDraw.Draw(img)
         # 标题条（派发部门底色）
         draw.rectangle([0, 0, W, title_h], fill=rgb)
-        draw.text((PAD, 26), '创文问题处置单', font=f_title, fill='white')
+        draw.text((PAD, 26), '城市文明建设处置单', font=f_title, fill='white')
         draw.text((W - PAD - draw.textlength(row['case_no'], font=f_small), 62),
                   row['case_no'], font=f_small, fill='white')
 
@@ -2227,7 +2330,7 @@ def register_cyw_routes(app, Session=None, engine=None, protected=None, admin_re
         # 页脚
         draw.line([PAD, H - footer_h, W - PAD, H - footer_h], fill='#DDDDDD', width=1)
         draw.text((PAD, H - footer_h + 14),
-                  f"本单由一站通·创文问题处置模块生成 | 生成时间 {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+                  f"本单由一站通·城市文明建设模块生成 | 生成时间 {datetime.now().strftime('%Y-%m-%d %H:%M')}",
                   font=f_small, fill='#999999')
 
         save_name = f"slip_{row['case_no']}.jpg"

@@ -135,13 +135,15 @@ ax.axhline(avg_all, color=GRY, ls='--', lw=1)
 ax.text(.4, avg_all + 12, f'全月日均 {avg_all} 件', color='#5a6474', fontsize=9.5)
 for lab, val, col, mark in [(a[0][5:], a[1], (RED if a[2] == '系统故障' else '#378add'),
                              ('故障' if a[2] == '系统故障' else '雨')) for a in B['anomaly']]:
+    if lab not in xs:   # 异常日不在日期轴上（日期有误/超出数据范围）时跳过，不中断出图
+        continue
     i = xs.index(lab)
     ax.plot(i, val, 'o', color=col, ms=9, zorder=5)
     ax.annotate(f'{mark}\n{val}', (i, val), textcoords='offset points', xytext=(0, 13),
                 ha='center', color=col, fontsize=9, fontweight='bold')
 ax.set_ylim(0, 800); ax.set_xticks(range(len(xs)))
 ax.set_xticklabels(xs, rotation=45, ha='right', fontsize=8.5)
-style(ax, '图3  8月每日案件量走势', '', '案件数（件）')
+style(ax, f'图3  {MS}每日案件量走势', '', '案件数（件）')
 F3 = save(fig, 'fig3_daily.png')
 
 # 4 时段分布
